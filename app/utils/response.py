@@ -1,6 +1,4 @@
-# 响应工具
 from flask import jsonify
-import json
 
 
 class ApiResponse:
@@ -31,6 +29,7 @@ class ApiResponse:
         response = {
             'code': code,
             'message': message,
+            'data': None,
             'success': False
         }
         return response, code
@@ -40,6 +39,7 @@ class ApiResponse:
         response = {
             'code': code,
             'message': message,
+            'data': None,
             'success': False
         }
         return response, code

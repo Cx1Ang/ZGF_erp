@@ -1,7 +1,7 @@
-# PC端
 from flask import Blueprint
 from flask_restx import Api
-# 导入命名空间
+
+# 导入并注册命名空间
 from app.api.v1.auth import auth_ns
 from app.api.v1.users import user_ns
 from app.api.v1.roles import role_ns
@@ -11,10 +11,11 @@ from app.api.v1.logs import log_ns
 from app.api.v1.profile import profile_ns
 
 bp = Blueprint('api_v1', __name__, url_prefix='/api/v1')
-api = Api(bp, doc='/docs', title='ZGF ERP PC端API', version='1.0')
+api = Api(bp, doc='/docs', title='ZGF-PC端API', version='1.0', description='ZGF-PC端 API 文档')
+# 临时禁用文档，先测试接口
+# api = Api(bp, doc=False, title='ZGF ERP PC端API', version='1.0')
 
 
-# 注册命名空间
 api.add_namespace(auth_ns, path='/auth')
 api.add_namespace(user_ns, path='/users')
 api.add_namespace(role_ns, path='/roles')

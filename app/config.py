@@ -13,7 +13,6 @@ class Config:
     # 微信配置
     WECHAT_APPID = os.getenv('WECHAT_APPID')
     WECHAT_SECRET = os.getenv('WECHAT_SECRET')
-
     # JSON 配置
     JSON_AS_ASCII = False
     JSONIFY_MIMETYPE = 'application/json;charset=utf-8'

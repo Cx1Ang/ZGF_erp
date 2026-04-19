@@ -8,8 +8,88 @@ from app.models.menu import Menu
 from app.utils.response import ApiResponse
 from app.schemas.role import RoleSchema, RoleCreateSchema, RoleUpdateSchema, RoleAssignMenuSchema
 from marshmallow import ValidationError
+# 导入通用响应模型
+from app.api.v1.shared_models import get_shared_models
 
 role_ns = Namespace('roles', description='角色管理')
+
+# 获取通用响应模型
+shared = get_shared_models(role_ns)
+base_response = shared['base_response']
+error_response = shared['error_response']
+unauthorized_response = shared['unauthorized_response']
+forbidden_response = shared['forbidden_response']
+
+# ========== 查询参数 ==========
+role_query_parser = role_ns.parser()
+role_query_parser.add_argument('page', type=int, default=1, location='args', help='页码')
+role_query_parser.add_argument('page_size', type=int, default=10, location='args', help='每页数量')
+role_query_parser.add_argument('name', type=str, location='args', help='角色名称（模糊查询）')
+role_query_parser.add_argument('status', type=int, location='args', help='状态 (0:禁用,1:启用)', choices=[0, 1])
+role_query_parser.add_argument('factory_id', type=int, location='args', help='工厂ID（管理员使用）')
+
+# ========== 请求模型 ==========
+role_create_model = role_ns.model('RoleCreate', {
+    'name': fields.String(required=True, description='角色名称', example='管理员', min_length=2, max_length=50),
+    'code': fields.String(required=True, description='角色编码', example='admin', min_length=2, max_length=50),
+    'description': fields.String(description='描述', example='工厂管理员', max_length=255),
+    'sort_order': fields.Integer(description='排序', default=0, example=1)
+})
+
+role_update_model = role_ns.model('RoleUpdate', {
+    'name': fields.String(description='角色名称', example='管理员', min_length=2, max_length=50),
+    'description': fields.String(description='描述', example='工厂管理员', max_length=255),
+    'status': fields.Integer(description='状态', example=1, choices=[0, 1]),
+    'sort_order': fields.Integer(description='排序', example=1)
+})
+
+role_assign_menu_model = role_ns.model('RoleAssignMenu', {
+    'menu_ids': fields.List(fields.Integer, required=True, description='菜单ID列表', example=[1, 2, 3])
+})
+
+# ========== 响应模型 ==========
+role_item_model = role_ns.model('RoleItem', {
+    'id': fields.Integer(description='角色ID'),
+    'factory_id': fields.Integer(description='所属工厂ID'),
+    'name': fields.String(description='角色名称'),
+    'code': fields.String(description='角色编码'),
+    'description': fields.String(description='描述'),
+    'status': fields.Integer(description='状态: 0-禁用 1-启用'),
+    'sort_order': fields.Integer(description='排序'),
+    'create_time': fields.String(description='创建时间'),
+    'update_time': fields.String(description='更新时间')
+})
+
+role_list_data = role_ns.model('RoleListData', {
+    'items': fields.List(fields.Nested(role_item_model)),
+    'total': fields.Integer(description='总数'),
+    'page': fields.Integer(description='当前页'),
+    'page_size': fields.Integer(description='每页数量'),
+    'pages': fields.Integer(description='总页数')
+})
+
+role_list_response = role_ns.clone('RoleListResponse', base_response, {
+    'data': fields.Nested(role_list_data)
+})
+
+role_item_response = role_ns.clone('RoleItemResponse', base_response, {
+    'data': fields.Nested(role_item_model)
+})
+
+menu_ids_response = role_ns.clone('MenuIdsResponse', base_response, {
+    'data': fields.List(fields.Integer, description='菜单ID列表')
+})
+
+role_users_response = role_ns.clone('RoleUsersResponse', base_response, {
+    'data': fields.List(fields.Nested(role_ns.model('RoleUserItem', {
+        'id': fields.Integer(),
+        'username': fields.String(),
+        'nickname': fields.String(),
+        'phone': fields.String(),
+        'user_type': fields.Integer(),
+        'status': fields.Integer()
+    })))
+})
 
 # 初始化 Schema
 role_schema = RoleSchema()
@@ -18,62 +98,70 @@ role_create_schema = RoleCreateSchema()
 role_update_schema = RoleUpdateSchema()
 role_assign_menu_schema = RoleAssignMenuSchema()
 
-# 请求模型（用于 Swagger 文档）
-role_create_model = role_ns.model('RoleCreate', {
-    'name': fields.String(required=True, description='角色名称'),
-    'code': fields.String(required=True, description='角色编码'),
-    'description': fields.String(description='描述'),
-    'sort_order': fields.Integer(description='排序')
-})
-
-role_update_model = role_ns.model('RoleUpdate', {
-    'name': fields.String(description='角色名称'),
-    'description': fields.String(description='描述'),
-    'status': fields.Integer(description='状态: 0-禁用 1-启用'),
-    'sort_order': fields.Integer(description='排序')
-})
-
-role_assign_menu_model = role_ns.model('RoleAssignMenu', {
-    'menu_ids': fields.List(fields.Integer, required=True, description='菜单ID列表')
-})
-
 
 @role_ns.route('')
 class RoleList(Resource):
     @jwt_required()
+    @role_ns.expect(role_query_parser)
+    @role_ns.response(200, '成功', role_list_response)
+    @role_ns.response(401, '未登录', unauthorized_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def get(self):
-        """获取角色列表（根据当前用户的工厂）"""
+        """获取角色列表"""
+        args = role_query_parser.parse_args()
+
         current_user_id = int(get_jwt_identity())
         current_user = User.query.get(current_user_id)
 
         if not current_user:
             return ApiResponse.error('用户不存在')
 
-        # 获取工厂ID
+        page = args['page']
+        page_size = args['page_size']
+        name = args.get('name', '')
+        status = args.get('status')
+
         if current_user.user_type == 1:
-            # 公司内部人员：可以查看所有工厂的角色
-            factory_id = request.args.get('factory_id', type=int)
+            factory_id = args.get('factory_id')
             if not factory_id:
                 return ApiResponse.error('请指定工厂ID')
         elif current_user.user_type == 2:
-            # 工厂主体：查看自己工厂的角色
             factory_id = current_user.factory_id
         elif current_user.user_type == 3:
-            # 工厂员工：查看所属工厂的角色
             factory_id = current_user.factory_id
         else:
             return ApiResponse.error('无权限查看角色列表')
 
-        roles = Role.query.filter_by(factory_id=factory_id).order_by(Role.sort_order).all()
-        return ApiResponse.success(roles_schema.dump(roles))
+        query = Role.query.filter_by(factory_id=factory_id)
+
+        if name:
+            query = query.filter(Role.name.like(f'%{name}%'))
+        if status is not None:
+            query = query.filter_by(status=status)
+
+        pagination = query.order_by(Role.sort_order).paginate(
+            page=page, per_page=page_size, error_out=False
+        )
+
+        return ApiResponse.success({
+            'items': roles_schema.dump(pagination.items),
+            'total': pagination.total,
+            'page': page,
+            'page_size': page_size,
+            'pages': pagination.pages
+        })
 
     @jwt_required()
+    @role_ns.expect(role_create_model)
+    @role_ns.response(201, '创建成功', role_item_response)
+    @role_ns.response(400, '参数错误', error_response)
+    @role_ns.response(403, '只有工厂主体可以创建', forbidden_response)
+    @role_ns.response(409, '角色编码或名称已存在', error_response)
     def post(self):
-        """创建角色（工厂主体专用）"""
+        """创建角色（仅工厂主体）"""
         current_user_id = int(get_jwt_identity())
         current_user = User.query.get(current_user_id)
 
-        # 只有工厂主体可以创建角色
         if current_user.user_type != 2:
             return ApiResponse.error('只有工厂主体可以创建角色', 403)
 
@@ -84,17 +172,14 @@ class RoleList(Resource):
 
         factory_id = current_user.factory_id
 
-        # 检查角色编码是否已存在
         existing_role = Role.query.filter_by(factory_id=factory_id, code=data['code']).first()
         if existing_role:
             return ApiResponse.error('角色编码已存在')
 
-        # 检查角色名称是否已存在
         existing_name = Role.query.filter_by(factory_id=factory_id, name=data['name']).first()
         if existing_name:
             return ApiResponse.error('角色名称已存在')
 
-        # 创建角色
         role = Role(
             factory_id=factory_id,
             name=data['name'],
@@ -111,6 +196,9 @@ class RoleList(Resource):
 @role_ns.route('/<int:role_id>')
 class RoleDetail(Resource):
     @jwt_required()
+    @role_ns.response(200, '成功', role_item_response)
+    @role_ns.response(404, '角色不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def get(self, role_id):
         """获取角色详情"""
         current_user_id = int(get_jwt_identity())
@@ -120,9 +208,8 @@ class RoleDetail(Resource):
         if not role:
             return ApiResponse.error('角色不存在')
 
-        # 权限验证
         if current_user.user_type == 1:
-            pass  # 公司内部人员可以查看
+            pass
         elif current_user.user_type == 2:
             if role.factory_id != current_user.factory_id:
                 return ApiResponse.error('无权限查看此角色', 403)
@@ -132,12 +219,15 @@ class RoleDetail(Resource):
         return ApiResponse.success(role_schema.dump(role))
 
     @jwt_required()
+    @role_ns.expect(role_update_model)
+    @role_ns.response(200, '更新成功', role_item_response)
+    @role_ns.response(404, '角色不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def put(self, role_id):
         """更新角色"""
         current_user_id = int(get_jwt_identity())
         current_user = User.query.get(current_user_id)
 
-        # 只有工厂主体可以更新角色
         if current_user.user_type != 2:
             return ApiResponse.error('只有工厂主体可以更新角色', 403)
 
@@ -154,7 +244,6 @@ class RoleDetail(Resource):
             return ApiResponse.error(str(e.messages), 400)
 
         if 'name' in data:
-            # 检查名称是否重复
             existing = Role.query.filter_by(factory_id=role.factory_id, name=data['name']).first()
             if existing and existing.id != role_id:
                 return ApiResponse.error('角色名称已存在')
@@ -174,12 +263,15 @@ class RoleDetail(Resource):
         return ApiResponse.success(role_schema.dump(role), '更新成功')
 
     @jwt_required()
+    @role_ns.response(200, '删除成功', base_response)
+    @role_ns.response(404, '角色不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
+    @role_ns.response(409, '角色已被使用', error_response)
     def delete(self, role_id):
         """删除角色"""
         current_user_id = int(get_jwt_identity())
         current_user = User.query.get(current_user_id)
 
-        # 只有工厂主体可以删除角色
         if current_user.user_type != 2:
             return ApiResponse.error('只有工厂主体可以删除角色', 403)
 
@@ -190,7 +282,6 @@ class RoleDetail(Resource):
         if role.factory_id != current_user.factory_id:
             return ApiResponse.error('无权限删除此角色', 403)
 
-        # 检查是否有用户关联此角色
         user_role_count = db.session.query(factory_user_role).filter_by(role_id=role_id).count()
         if user_role_count > 0:
             return ApiResponse.error(f'有 {user_role_count} 个用户关联此角色，无法删除')
@@ -203,6 +294,9 @@ class RoleDetail(Resource):
 @role_ns.route('/<int:role_id>/menus')
 class RoleMenus(Resource):
     @jwt_required()
+    @role_ns.response(200, '成功', menu_ids_response)
+    @role_ns.response(404, '角色不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def get(self, role_id):
         """获取角色的菜单权限"""
         current_user_id = int(get_jwt_identity())
@@ -212,7 +306,6 @@ class RoleMenus(Resource):
         if not role:
             return ApiResponse.error('角色不存在')
 
-        # 权限验证
         if current_user.user_type == 1:
             pass
         elif current_user.user_type == 2:
@@ -221,19 +314,21 @@ class RoleMenus(Resource):
         else:
             return ApiResponse.error('无权限查看', 403)
 
-        # 获取角色的菜单ID列表
         menu_ids = db.session.query(role_menu.c.menu_id).filter_by(role_id=role_id).all()
         menu_ids = [m[0] for m in menu_ids]
 
         return ApiResponse.success(menu_ids)
 
     @jwt_required()
+    @role_ns.expect(role_assign_menu_model)
+    @role_ns.response(200, '分配成功', base_response)
+    @role_ns.response(404, '角色或菜单不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def put(self, role_id):
         """分配菜单权限给角色"""
         current_user_id = int(get_jwt_identity())
         current_user = User.query.get(current_user_id)
 
-        # 只有工厂主体可以分配权限
         if current_user.user_type != 2:
             return ApiResponse.error('只有工厂主体可以分配权限', 403)
 
@@ -251,16 +346,13 @@ class RoleMenus(Resource):
 
         menu_ids = data['menu_ids']
 
-        # 验证菜单是否存在且属于同一工厂
         for menu_id in menu_ids:
             menu = Menu.query.get(menu_id)
             if not menu:
                 return ApiResponse.error(f'菜单ID {menu_id} 不存在')
 
-        # 删除原有权限
         db.session.execute(role_menu.delete().where(role_menu.c.role_id == role_id))
 
-        # 添加新权限
         for menu_id in menu_ids:
             db.session.execute(role_menu.insert().values(role_id=role_id, menu_id=menu_id))
 
@@ -272,6 +364,9 @@ class RoleMenus(Resource):
 @role_ns.route('/<int:role_id>/users')
 class RoleUsers(Resource):
     @jwt_required()
+    @role_ns.response(200, '成功', role_users_response)
+    @role_ns.response(404, '角色不存在', error_response)
+    @role_ns.response(403, '无权限', forbidden_response)
     def get(self, role_id):
         """获取拥有该角色的用户列表"""
         current_user_id = int(get_jwt_identity())
@@ -281,7 +376,6 @@ class RoleUsers(Resource):
         if not role:
             return ApiResponse.error('角色不存在')
 
-        # 权限验证
         if current_user.user_type == 1:
             pass
         elif current_user.user_type == 2:
@@ -290,7 +384,6 @@ class RoleUsers(Resource):
         else:
             return ApiResponse.error('无权限查看', 403)
 
-        # 查询拥有该角色的用户
         user_ids = db.session.query(factory_user_role.c.user_id).filter_by(role_id=role_id).all()
         user_ids = [u[0] for u in user_ids]
 
