@@ -9,6 +9,7 @@ from app.api.v1.menus import menu_ns
 from app.api.v1.factories import factory_ns
 from app.api.v1.logs import log_ns
 from app.api.v1.profile import profile_ns
+from app.api.v1.monitor import monitor_ns
 
 bp = Blueprint('api_v1', __name__, url_prefix='/api/v1')
 api = Api(bp, doc='/docs', title='ZGF-PC端API', version='1.0', description='ZGF-PC端 API 文档')
@@ -23,3 +24,4 @@ api.add_namespace(menu_ns, path='/menus')
 api.add_namespace(factory_ns, path='/factories')
 api.add_namespace(log_ns, path='/logs')
 api.add_namespace(profile_ns, path='/profile')
+api.add_namespace(monitor_ns, path='/monitor')

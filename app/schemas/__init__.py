@@ -5,6 +5,8 @@ from app.schemas.menu import MenuSchema, MenuCreateSchema, MenuUpdateSchema
 from app.schemas.factory import FactorySchema, FactoryCreateSchema, FactoryUpdateSchema
 from app.schemas.log import OperationLogSchema, LoginLogSchema
 from app.schemas.profile import ProfileUpdateSchema, PasswordChangeSchema
+from app.schemas.monitor import MonitorInfoSchema, SystemInfoSchema, CpuInfoSchema, MemoryInfoSchema, DiskInfoSchema, ServiceInfoSchema
+
 
 __all__ = [
     'UserSchema',
@@ -25,6 +27,11 @@ __all__ = [
     'OperationLogSchema',
     'LoginLogSchema',
     'ProfileUpdateSchema',
-    'PasswordChangeSchema'
-
+    'PasswordChangeSchema',
+    'MonitorInfoSchema',
+    'SystemInfoSchema',
+    'CpuInfoSchema',
+    'MemoryInfoSchema',
+    'DiskInfoSchema',
+    'ServiceInfoSchema'
 ]
