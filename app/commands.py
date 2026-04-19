@@ -4,8 +4,6 @@ from flask.cli import with_appcontext
 from app.extensions import db, bcrypt
 from app.models.user import User
 from app.models.factory import Factory
-from app.models.role import Role
-from app.models.menu import Menu
 
 
 @click.command('init-db')
