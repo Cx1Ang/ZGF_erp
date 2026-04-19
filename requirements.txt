@@ -22,3 +22,5 @@ requests==2.31.0
 
 # Task Queue (可选，后续需要定时任务时安装)
 # celery==5.3.4
+
+psutil==5.9.6
