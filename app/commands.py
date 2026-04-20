@@ -2,8 +2,8 @@
 import click
 from flask.cli import with_appcontext
 from app.extensions import db, bcrypt
-from app.models.user import User
-from app.models.factory import Factory
+from app.models.auth.user import User
+from app.models.system.factory import Factory
 
 
 @click.command('init-db')

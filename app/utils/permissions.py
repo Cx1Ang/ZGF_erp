@@ -1,8 +1,7 @@
 # 权限装饰器
 from functools import wraps
-from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+from flask_jwt_extended import verify_jwt_in_request
 from app.utils.response import ApiResponse
-from app.models.user import User
 
 
 def login_required(fn):

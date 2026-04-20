@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 from functools import wraps
-from flask import request, g
+from flask import request
 from loguru import logger
 from app.config import get_config
 
@@ -50,7 +50,7 @@ def log_operation(operation_name):
         @wraps(fn)
         def wrapper(*args, **kwargs):
             from app.extensions import db
-            from app.models.log import OperationLog
+            from app.models.system.log import OperationLog
             import time
 
             # 记录开始时间
@@ -65,7 +65,7 @@ def log_operation(operation_name):
                 from flask_jwt_extended import get_jwt_identity
                 user_id = get_jwt_identity()
                 if user_id:
-                    from app.models.user import User
+                    from app.models.auth.user import User
                     user = User.query.get(int(user_id))
                     if user:
                         username = user.username
@@ -116,7 +116,7 @@ def log_operation(operation_name):
 def log_login(username, login_type, status, error_msg=None, user_id=None):
     """记录登录日志"""
     from app.extensions import db
-    from app.models.log import LoginLog
+    from app.models.system.log import LoginLog
     from flask import request
 
     try:
