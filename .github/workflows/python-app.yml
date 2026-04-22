@@ -1,39 +1,74 @@
-# This workflow will install Python dependencies, run tests and lint with a single version of Python
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python
-
-name: Python application
+name: Flask Remote Deploy with Venv
 
 on:
   push:
-    branches: [ "dev" ]
-  pull_request:
-    branches: [ "dev" ]
-
-permissions:
-  contents: read
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
-  build:
-
+  deploy:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v3
-      with:
-        python-version: "3.10"
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install flake8 pytest
-        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-    - name: Lint with flake8
-      run: |
-        # stop the build if there are Python syntax errors or undefined names
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-        # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
-        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-    - name: Test with pytest
-      run: |
-        pytest
+      # 1. 检出代码
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      # 2. 配置 SSH 密钥
+      - name: Setup SSH Keys
+        uses: webfactory/ssh-agent@v0.5.3
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      # 3. 远程部署：创建虚拟环境 -> 安装依赖 -> 运行
+      - name: Deploy to Remote Server
+        run: |
+          # 关闭 SSH 主机密钥检查
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
+
+          echo "🚀 正在连接服务器进行部署..."
+
+          ssh -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} -p ${{ secrets.SERVER_PORT }} '
+            set -e  # 遇到错误立即退出
+
+            echo "1. 进入项目目录..."
+            # ⚠️ 请修改为你服务器上的实际项目路径
+            cd ~/ZGF_erp/
+
+            echo "2. 拉取最新代码..."
+            git pull origin main
+
+            echo "3. 配置 Python 虚拟环境..."
+            # 定义虚拟环境目录名
+            VENV_DIR="venv"
+
+            # 检查虚拟环境是否存在
+            if [ ! -d "$VENV_DIR" ]; then
+                echo "虚拟环境不存在，正在创建..."
+                python3 -m venv $VENV_DIR
+            else
+                echo "虚拟环境已存在，跳过创建。"
+            fi
+
+            echo "4. 安装依赖..."
+            # 激活虚拟环境并安装依赖
+            source $VENV_DIR/bin/activate
+            pip install --upgrade pip
+            pip install -r requirements.txt
+
+            echo "5. 停止旧进程..."
+            # 杀掉占用 8000 端口的进程
+            fuser -k 8000/tcp || true
+
+            echo "6. 启动 Flask 项目..."
+            # 激活虚拟环境 (为了保险再次激活)
+            source $VENV_DIR/bin/activate
+            
+            # 后台运行 Flask
+            # 对应命令：flask --app app.py run -h 0.0.0.0 -p 8000 --debug
+            nohup flask --app app.py run -h 0.0.0.0 -p 8000 --debug > app.log 2>&1 &
+
+            echo "✅ 部署完成！服务已启动在后台。"
+          '
